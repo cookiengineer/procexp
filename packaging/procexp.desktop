@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Process Explorer
+Comment=Inspect processes, files, libraries, environment, and network usage on Linux
+Exec=procexp
+Icon=procexp
+Terminal=false
+Categories=System;Monitor;
+Keywords=process;procfs;monitor;cpu;memory;network;
+StartupNotify=true
