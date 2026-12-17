@@ -32,6 +32,35 @@ use external commands.
   start-time verification to avoid signalling a reused PID.
 - Runs without root. Fields that require privileges are shown as restricted.
 
+## Remote hosts over SSH
+
+`procexp` can inspect another Linux machine over SSH:
+
+```sh
+./build/procexp --ssh user@host;
+./build/procexp --ssh user@host:2222 --identity ~/.ssh/id_ed25519;
+```
+
+Authentication uses ssh-agent and the usual `~/.ssh/id_*` keys first, then
+prompts for a key passphrase or password if needed. Unknown host keys are
+shown with their SHA-256 fingerprint and must be confirmed (changed host keys
+are always rejected).
+
+A statically linked `procexp-probe` binary for the remote architecture is
+embedded in the client and uploaded to `/tmp/procexp-probe-<uid>/` only when
+that exact build is not already present. The directory is private to the
+remote user and files in `/tmp` disappear on reboot; the probe is reused while
+it remains. If `/tmp` is mounted `noexec`, `procexp` falls back to
+`~/.cache/procexp/probe`.
+
+The probe reuses the same procfs, socket, details, and action code as local
+mode. It runs with the SSH user's permissions, so restricted fields follow the
+same rules as a local non-root session. Close the window to terminate the
+probe process and the SSH connection.
+
+`make probes` builds and embeds the probe binaries; `make build` does this
+automatically.
+
 ## Requirements
 
 - Linux with `/proc` mount

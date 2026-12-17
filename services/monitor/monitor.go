@@ -14,6 +14,7 @@ import (
 	"github.com/cookiengineer/procexp/adapters/procfs"
 	"github.com/cookiengineer/procexp/models"
 	"github.com/cookiengineer/procexp/services/filehistory"
+	"github.com/cookiengineer/procexp/services/history"
 	"github.com/cookiengineer/procexp/services/network"
 )
 
@@ -88,8 +89,7 @@ type Monitor struct {
 
 	mu               sync.RWMutex
 	snapshot         atomic.Pointer[models.Snapshot]
-	histories        map[models.ProcessIdentity]*models.ProcessHistory
-	systemHistory    *models.SystemHistory
+	historyRecorder  *history.Recorder
 	staticInfo       map[models.ProcessIdentity]staticProcessInfo
 	previous         map[models.ProcessIdentity]previousProcess
 	previousNetwork  map[models.ProcessIdentity]previousNetwork
@@ -118,8 +118,7 @@ func New(config Config, reader *procfs.Reader, networkService *network.Service, 
 		reader:          reader,
 		network:         networkService,
 		logger:          logger,
-		histories:       make(map[models.ProcessIdentity]*models.ProcessHistory),
-		systemHistory:   models.NewSystemHistory(config.HistoryCapacity),
+		historyRecorder: history.New(config.HistoryCapacity),
 		staticInfo:      make(map[models.ProcessIdentity]staticProcessInfo),
 		previous:        make(map[models.ProcessIdentity]previousProcess),
 		previousNetwork: make(map[models.ProcessIdentity]previousNetwork),
@@ -522,29 +521,7 @@ func buildProcessTree(records map[models.ProcessIdentity]models.ProcessRecord, p
 }
 
 func (m *Monitor) appendHistory(now time.Time, records map[models.ProcessIdentity]models.ProcessRecord, system models.SystemStats) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	for identity, record := range records {
-		history, ok := m.histories[identity]
-		if !ok {
-			history = models.NewProcessHistory(m.config.HistoryCapacity)
-			m.histories[identity] = history
-		}
-		history.CPUPercent.Append(now, float32(record.CPU.Percent))
-		history.ResidentBytes.Append(now, float32(record.Memory.ResidentBytes))
-		history.VirtualBytes.Append(now, float32(record.Memory.VirtualBytes))
-		history.SwapBytes.Append(now, float32(record.Memory.SwapBytes))
-		history.ReadBytesPerSecond.Append(now, float32(record.Disk.ReadBytesPerSecond))
-		history.WriteBytesPerSecond.Append(now, float32(record.Disk.WriteBytesPerSecond))
-		history.ReceiveBytesPerSecond.Append(now, float32(record.Network.ReceivePerSecond))
-		history.SendBytesPerSecond.Append(now, float32(record.Network.SendPerSecond))
-	}
-	m.systemHistory.CPUPercent.Append(now, float32(system.CPU.Percent))
-	m.systemHistory.MemoryUsedBytes.Append(now, float32(system.Memory.UsedBytes))
-	m.systemHistory.ReadBytesPerSecond.Append(now, float32(system.Disk.ReadBytesPerSecond))
-	m.systemHistory.WriteBytesPerSecond.Append(now, float32(system.Disk.WriteBytesPerSecond))
-	m.systemHistory.ReceiveBytesPerSecond.Append(now, float32(system.Network.ReceiveBytesPerSecond))
-	m.systemHistory.SendBytesPerSecond.Append(now, float32(system.Network.SendBytesPerSecond))
+	m.historyRecorder.Append(now, records, system)
 }
 
 func (m *Monitor) prunePrevious(records map[models.ProcessIdentity]models.ProcessRecord) {
@@ -558,7 +535,7 @@ func (m *Monitor) prunePrevious(records map[models.ProcessIdentity]models.Proces
 				delete(m.previous, identity)
 				delete(m.previousNetwork, identity)
 				delete(m.statusCache, identity)
-				delete(m.histories, identity)
+				m.historyRecorder.Forget(identity)
 				delete(m.staticInfo, identity)
 			}
 		}
@@ -572,57 +549,12 @@ func (m *Monitor) Snapshot() *models.Snapshot {
 
 // History returns a copy of the history series for one process.
 func (m *Monitor) History(identity models.ProcessIdentity) *models.ProcessHistory {
-	m.mu.RLock()
-	history, ok := m.histories[identity]
-	m.mu.RUnlock()
-	if !ok {
-		return nil
-	}
-	return cloneProcessHistory(history)
+	return m.historyRecorder.History(identity)
 }
 
 // SystemHistory returns a copy of the system history series.
 func (m *Monitor) SystemHistory() *models.SystemHistory {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	return cloneSystemHistory(m.systemHistory)
-}
-
-func cloneProcessHistory(history *models.ProcessHistory) *models.ProcessHistory {
-	if history == nil {
-		return nil
-	}
-	cloneSeries := func(series *models.HistorySeries) *models.HistorySeries {
-		result := models.NewHistorySeries(series.Capacity)
-		result.Samples = append(result.Samples, series.Samples...)
-		return result
-	}
-	return &models.ProcessHistory{
-		CPUPercent:            cloneSeries(history.CPUPercent),
-		ResidentBytes:         cloneSeries(history.ResidentBytes),
-		VirtualBytes:          cloneSeries(history.VirtualBytes),
-		SwapBytes:             cloneSeries(history.SwapBytes),
-		ReadBytesPerSecond:    cloneSeries(history.ReadBytesPerSecond),
-		WriteBytesPerSecond:   cloneSeries(history.WriteBytesPerSecond),
-		ReceiveBytesPerSecond: cloneSeries(history.ReceiveBytesPerSecond),
-		SendBytesPerSecond:    cloneSeries(history.SendBytesPerSecond),
-	}
-}
-
-func cloneSystemHistory(history *models.SystemHistory) *models.SystemHistory {
-	cloneSeries := func(series *models.HistorySeries) *models.HistorySeries {
-		result := models.NewHistorySeries(series.Capacity)
-		result.Samples = append(result.Samples, series.Samples...)
-		return result
-	}
-	return &models.SystemHistory{
-		CPUPercent:            cloneSeries(history.CPUPercent),
-		MemoryUsedBytes:       cloneSeries(history.MemoryUsedBytes),
-		ReadBytesPerSecond:    cloneSeries(history.ReadBytesPerSecond),
-		WriteBytesPerSecond:   cloneSeries(history.WriteBytesPerSecond),
-		ReceiveBytesPerSecond: cloneSeries(history.ReceiveBytesPerSecond),
-		SendBytesPerSecond:    cloneSeries(history.SendBytesPerSecond),
-	}
+	return m.historyRecorder.SystemHistory()
 }
 
 func ticksToDuration(ticks uint64, clockTicks uint64) time.Duration {

@@ -1,11 +1,14 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"log/slog"
 	"os"
+	"os/signal"
 	"sort"
+	"syscall"
 	"time"
 
 	"github.com/cookiengineer/procexp/adapters/procfs"
@@ -13,13 +16,32 @@ import (
 	"github.com/cookiengineer/procexp/services/filehistory"
 	"github.com/cookiengineer/procexp/services/monitor"
 	"github.com/cookiengineer/procexp/services/network"
+	"github.com/cookiengineer/procexp/services/remote/agent"
 )
+
+var version = "dev"
 
 func main() {
 	interval := flag.Duration("interval", time.Second, "sampling interval")
 	once := flag.Bool("once", false, "sample once and exit")
 	limit := flag.Int("limit", 25, "number of processes to print")
+	agentMode := flag.Bool("agent", false, "run the remote probe protocol on stdin/stdout")
 	flag.Parse()
+
+	if *agentMode {
+		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+		defer stop()
+		logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
+		if err := agent.Run(ctx, os.Stdin, os.Stdout, agent.Options{
+			Interval: *interval,
+			Version:  version,
+			Logger:   logger,
+		}); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
 	reader, err := procfs.NewReader("/proc")

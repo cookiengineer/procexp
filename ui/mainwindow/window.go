@@ -9,18 +9,17 @@ import (
 
 	"github.com/cookiengineer/procexp/bindings/gtk4"
 	"github.com/cookiengineer/procexp/models"
-	"github.com/cookiengineer/procexp/services/actions"
-	"github.com/cookiengineer/procexp/services/details"
-	"github.com/cookiengineer/procexp/services/monitor"
+	"github.com/cookiengineer/procexp/services/source"
 	"github.com/cookiengineer/procexp/ui/processdetails"
 )
 
 type Window struct {
 	application *gtk4.Application
 	window      *gtk4.Window
-	monitor     *monitor.Monitor
-	details     *details.Service
-	actions     *actions.Service
+	monitor     source.SnapshotSource
+	details     source.DetailSource
+	actions     source.ActionSource
+	target      string
 
 	table        *gtk4.Table
 	search       *gtk4.Entry
@@ -47,12 +46,13 @@ type Window struct {
 	detailsWindows map[models.ProcessIdentity]*processdetails.Window
 }
 
-func New(application *gtk4.Application, sampler *monitor.Monitor, detailService *details.Service, actionService *actions.Service) *Window {
+func New(application *gtk4.Application, sampler source.SnapshotSource, detailService source.DetailSource, actionService source.ActionSource, target string) *Window {
 	window := &Window{
 		application:    application,
 		monitor:        sampler,
 		details:        detailService,
 		actions:        actionService,
+		target:         target,
 		columns:        models.DefaultColumns(),
 		columnIndex:    make(map[string]int),
 		sortColumn:     "cpu",
@@ -66,11 +66,17 @@ func New(application *gtk4.Application, sampler *monitor.Monitor, detailService 
 
 func (w *Window) build() {
 	w.window = gtk4.ApplicationWindowNew(w.application)
-	w.window.SetTitle("Process Explorer")
+	windowTitle := "Process Explorer"
+	titleText := "Process Explorer"
+	if w.target != "" {
+		windowTitle = "Process Explorer — " + w.target
+		titleText = "Process Explorer — " + w.target
+	}
+	w.window.SetTitle(windowTitle)
 	w.window.SetDefaultSize(1480, 900)
 
 	header := gtk4.HeaderBarNew()
-	title := gtk4.LabelNew("Process Explorer")
+	title := gtk4.LabelNew(titleText)
 	header.SetTitleWidget(&title.Widget)
 
 	w.pauseButton = gtk4.ButtonNewWithLabel("Pause")
@@ -229,7 +235,7 @@ func (w *Window) openDetails(record models.ProcessRecord) {
 		existing.Present()
 		return
 	}
-	detailWindow := processdetails.NewWindow(w.window, record, w.monitor, w.details, w.actions, func(identity models.ProcessIdentity) {
+	detailWindow := processdetails.NewWindow(w.window, record, w.monitor, w.details, w.actions, w.target, func(identity models.ProcessIdentity) {
 		delete(w.detailsWindows, identity)
 	})
 	w.detailsWindows[record.Identity] = detailWindow
@@ -242,6 +248,13 @@ func (w *Window) refresh() {
 	}
 	w.refreshView()
 	w.refreshSystemGraphs()
+	if status, ok := w.monitor.(source.ConnectionStatus); ok {
+		if err := status.ConnectionError(); err != nil {
+			w.status.SetText("Remote connection lost: " + err.Error())
+		} else if received := status.LastReceived(); !received.IsZero() && time.Since(received) > 5*time.Second {
+			w.status.SetText(fmt.Sprintf("Remote %s: no snapshot received for %s", w.target, time.Since(received).Round(time.Second)))
+		}
+	}
 }
 
 func (w *Window) refreshView() {

@@ -11,17 +11,16 @@ import (
 
 	"github.com/cookiengineer/procexp/bindings/gtk4"
 	"github.com/cookiengineer/procexp/models"
-	"github.com/cookiengineer/procexp/services/actions"
-	"github.com/cookiengineer/procexp/services/details"
-	"github.com/cookiengineer/procexp/services/monitor"
+	"github.com/cookiengineer/procexp/services/source"
 )
 
 type Window struct {
 	window  *gtk4.Window
 	record  models.ProcessRecord
-	monitor *monitor.Monitor
-	service *details.Service
-	actions *actions.Service
+	monitor source.SnapshotSource
+	service source.DetailSource
+	actions source.ActionSource
+	target  string
 	onClose func(models.ProcessIdentity)
 
 	timer   uint
@@ -58,12 +57,13 @@ type Window struct {
 	actionStatus      *gtk4.Label
 }
 
-func NewWindow(parent *gtk4.Window, record models.ProcessRecord, sampler *monitor.Monitor, service *details.Service, actionService *actions.Service, onClose func(models.ProcessIdentity)) *Window {
+func NewWindow(parent *gtk4.Window, record models.ProcessRecord, sampler source.SnapshotSource, service source.DetailSource, actionService source.ActionSource, target string, onClose func(models.ProcessIdentity)) *Window {
 	window := &Window{
 		record:  record,
 		monitor: sampler,
 		service: service,
 		actions: actionService,
+		target:  target,
 		onClose: onClose,
 	}
 	window.build(parent)
@@ -74,7 +74,11 @@ func NewWindow(parent *gtk4.Window, record models.ProcessRecord, sampler *monito
 
 func (w *Window) build(parent *gtk4.Window) {
 	w.window = gtk4.WindowNew()
-	w.window.SetTitle(fmt.Sprintf("%s (%d)", w.record.Name, w.record.Identity.PID))
+	title := fmt.Sprintf("%s (%d)", w.record.Name, w.record.Identity.PID)
+	if w.target != "" {
+		title += " — " + w.target
+	}
+	w.window.SetTitle(title)
 	w.window.SetDefaultSize(1240, 860)
 	w.window.SetTransientFor(parent)
 
@@ -88,7 +92,7 @@ func (w *Window) build(parent *gtk4.Window) {
 
 	// Do not offer process-control actions for procexp itself. Suspending or
 	// killing the inspector would only freeze or terminate the UI.
-	if w.record.Identity.PID != int32(os.Getpid()) {
+	if w.target != "" || w.record.Identity.PID != int32(os.Getpid()) {
 		suspendButton := gtk4.ButtonNewWithLabel("Suspend")
 		suspendButton.OnClicked(func() {
 			if w.actions != nil {
@@ -409,6 +413,10 @@ func (w *Window) applyAction(name string, operation func(models.ProcessIdentity)
 		w.actionStatus.SetText(fmt.Sprintf("%s failed: %v", name, err))
 		return
 	}
+	if w.target != "" {
+		w.actionStatus.SetText(fmt.Sprintf("%s sent to PID %d on %s", name, w.record.Identity.PID, w.target))
+		return
+	}
 	w.actionStatus.SetText(fmt.Sprintf("%s sent to PID %d", name, w.record.Identity.PID))
 }
 
@@ -472,7 +480,11 @@ func (w *Window) refresh() {
 			}
 			w.latest = loaded
 			w.record = record
-			w.window.SetTitle(fmt.Sprintf("%s (%d)", w.record.Name, w.record.Identity.PID))
+			title := fmt.Sprintf("%s (%d)", w.record.Name, w.record.Identity.PID)
+			if w.target != "" {
+				title += " — " + w.target
+			}
+			w.window.SetTitle(title)
 			w.fillSummary()
 			w.fillPerformance()
 			w.fillMemory()
