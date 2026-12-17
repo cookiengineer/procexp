@@ -21,14 +21,19 @@ type Window struct {
 	actions     source.ActionSource
 	target      string
 
-	table        *gtk4.Table
-	search       *gtk4.Entry
-	status       *gtk4.Label
-	pauseButton  *gtk4.Button
-	cpuGraph     *gtk4.HistoryGraph
-	memoryGraph  *gtk4.HistoryGraph
-	diskGraph    *gtk4.HistoryGraph
-	networkGraph *gtk4.HistoryGraph
+	table           *gtk4.Table
+	title           *gtk4.Label
+	search          *gtk4.Entry
+	status          *gtk4.Label
+	pauseButton     *gtk4.Button
+	titleShown      bool
+	searchShown     bool
+	titleThreshold  int
+	searchThreshold int
+	cpuGraph        *gtk4.HistoryGraph
+	memoryGraph     *gtk4.HistoryGraph
+	diskGraph       *gtk4.HistoryGraph
+	networkGraph    *gtk4.HistoryGraph
 
 	columns           []models.Column
 	columnIndex       map[string]int
@@ -76,8 +81,8 @@ func (w *Window) build() {
 	w.window.SetDefaultSize(1480, 900)
 
 	header := gtk4.HeaderBarNew()
-	title := gtk4.LabelNew(titleText)
-	header.SetTitleWidget(&title.Widget)
+	w.title = gtk4.LabelNew(titleText)
+	header.SetTitleWidget(&w.title.Widget)
 
 	w.pauseButton = gtk4.ButtonNewWithLabel("Pause")
 	w.pauseButton.OnClicked(w.togglePause)
@@ -122,7 +127,12 @@ func (w *Window) build() {
 		w.refreshView()
 	})
 	header.PackEnd(&w.search.Widget)
+	w.titleThreshold = header.MeasureWidth()
+	w.title.Hide()
+	w.searchThreshold = header.MeasureWidth()
+	w.search.Hide()
 	w.window.SetTitlebar(header)
+	w.window.OnLayout(w.updateHeaderVisibility)
 
 	content := gtk4.BoxNew(gtk4.OrientationVertical, 0)
 
@@ -181,6 +191,32 @@ func (w *Window) build() {
 		}
 		return false
 	})
+}
+
+const headerWidthMargin = 16
+
+func (w *Window) updateHeaderVisibility(width, _ int) {
+	if width <= 0 {
+		return
+	}
+	showSearch := width >= w.searchThreshold+headerWidthMargin
+	showTitle := showSearch && width >= w.titleThreshold+headerWidthMargin
+	if showTitle != w.titleShown {
+		if showTitle {
+			w.title.Show()
+		} else {
+			w.title.Hide()
+		}
+		w.titleShown = showTitle
+	}
+	if showSearch != w.searchShown {
+		if showSearch {
+			w.search.Show()
+		} else {
+			w.search.Hide()
+		}
+		w.searchShown = showSearch
+	}
 }
 
 func (w *Window) configureTableColumns() {

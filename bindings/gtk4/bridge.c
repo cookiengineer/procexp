@@ -6,6 +6,8 @@ extern void goBridgeListBoxRowActivated(uintptr_t data, void *row);
 extern int goBridgeBool3Uint(uintptr_t data, unsigned int a, unsigned int b, unsigned int c);
 extern int goBridgeBool(uintptr_t data);
 extern void goBridgeDouble(uintptr_t data, double val);
+extern void goBridgeSize(uintptr_t data, int width, int height);
+void connectGSignal(void *instance, const char *signal, int handlerType, uintptr_t handle);
 extern void goBridgeFileDialogPath(uintptr_t data, char *path, char *errorMsg);
 extern void goBridgeRelease(uintptr_t data);
 
@@ -47,6 +49,31 @@ static void _bridge_spin_value_changed(GtkSpinButton *spin, gpointer data) {
 	goBridgeDouble((uintptr_t)data, gtk_spin_button_get_value(spin));
 }
 
+static void _bridge_surface_layout(GdkSurface *surface, int width, int height, gpointer data) {
+	(void)surface;
+	goBridgeSize((uintptr_t)data, width, height);
+}
+
+static void _bridge_window_map(GtkWidget *widget, gpointer data) {
+	if (g_object_get_data(G_OBJECT(widget), "procexp-layout-connected")) {
+		return;
+	}
+	GtkNative *native = gtk_widget_get_native(widget);
+	if (!native) {
+		return;
+	}
+	GdkSurface *surface = gtk_native_get_surface(native);
+	if (!surface) {
+		return;
+	}
+	g_object_set_data(G_OBJECT(widget), "procexp-layout-connected", GINT_TO_POINTER(1));
+	connectGSignal(surface, "layout", 8, (uintptr_t)data);
+}
+
+void gtk4WindowOnLayout(void *win, uintptr_t handle) {
+	g_signal_connect((GtkWidget*)win, "map", G_CALLBACK(_bridge_window_map), (gpointer)handle);
+}
+
 static void _bridge_file_dialog_callback(GObject *source, GAsyncResult *result, gpointer data) {
 	GError *error = NULL;
 	GFile *file = gtk_file_dialog_open_finish(GTK_FILE_DIALOG(source), result, &error);
@@ -84,6 +111,7 @@ void connectGSignal(void *instance, const char *signal, int handlerType, uintptr
 	case 5: cb = G_CALLBACK(_bridge_scale_value_changed); break;
 	case 6: cb = G_CALLBACK(_bridge_notify); break;
 	case 7: cb = G_CALLBACK(_bridge_spin_value_changed); break;
+	case 8: cb = G_CALLBACK(_bridge_surface_layout); break;
 	}
 	if (cb) {
 		g_signal_connect_data(instance, signal, cb, (gpointer)(uintptr_t)handle, _bridge_signal_destroy, 0);
@@ -231,6 +259,12 @@ void gtk4WidgetSetMarginBottom(void *w, int m) { gtk_widget_set_margin_bottom((G
 void gtk4WidgetAddCssClass(void *w, const char *c) { gtk_widget_add_css_class((GtkWidget*)w, c); }
 void gtk4WidgetSetName(void *w, const char *n) { gtk_widget_set_name((GtkWidget*)w, n); }
 void gtk4WidgetSetTooltip(void *w, const char *t) { gtk_widget_set_tooltip_text((GtkWidget*)w, t); }
+int gtk4WidgetMeasureWidth(void *w) {
+	int minimum = 0;
+	int natural = 0;
+	gtk_widget_measure((GtkWidget*)w, GTK_ORIENTATION_HORIZONTAL, -1, &minimum, &natural, NULL, NULL);
+	return natural;
+}
 
 void gtk4SetDarkTheme(int dark) {
 	GtkSettings *settings = gtk_settings_get_default();

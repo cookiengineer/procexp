@@ -19,6 +19,7 @@ extern void gtk4WindowSetTitle(void *win, const char *title);
 extern void gtk4WindowSetDefaultSize(void *win, int w, int h);
 extern void gtk4WindowSetChild(void *win, void *child);
 extern void gtk4WindowSetTitlebar(void *win, void *bar);
+extern void gtk4WindowOnLayout(void *win, uintptr_t handle);
 extern void gtk4WindowPresent(void *win);
 extern void gtk4WindowClose(void *win);
 extern void gtk4WindowDestroy(void *win);
@@ -112,6 +113,7 @@ extern void gtk4WidgetSetMarginBottom(void *w, int m);
 extern void gtk4WidgetAddCssClass(void *w, const char *c);
 extern void gtk4WidgetSetName(void *w, const char *n);
 extern void gtk4WidgetSetTooltip(void *w, const char *t);
+extern int gtk4WidgetMeasureWidth(void *w);
 extern void gtk4SetDarkTheme(int dark);
 extern int gtk4GetDarkTheme(void);
 extern void gtk4SetThemeName(const char *name);
@@ -215,6 +217,7 @@ const (
 	sigScaleValue
 	sigNotify
 	sigSpinValue
+	sigSize
 )
 
 //export goBridgeVoid
@@ -275,6 +278,11 @@ func goBridgeInt(data C.uintptr_t, value C.int) {
 	cgo.Handle(uintptr(data)).Value().(func(int))(int(value))
 }
 
+//export goBridgeSize
+func goBridgeSize(data C.uintptr_t, width C.int, height C.int) {
+	cgo.Handle(uintptr(data)).Value().(func(int, int))(int(width), int(height))
+}
+
 //export goBridgeRelease
 func goBridgeRelease(data C.uintptr_t) {
 	cgo.Handle(uintptr(data)).Delete()
@@ -310,6 +318,7 @@ func (w *Widget) SetTooltip(t string) {
 	defer C.free(unsafe.Pointer(ct))
 	C.gtk4WidgetSetTooltip(w.ptr, ct)
 }
+func (w *Widget) MeasureWidth() int       { return int(C.gtk4WidgetMeasureWidth(w.ptr)) }
 func (w *Widget) RemoveCSSClass(c string) {}
 
 type Align int
@@ -433,10 +442,14 @@ func (w *Window) SetTitle(t string) {
 	defer C.free(unsafe.Pointer(ct))
 	C.gtk4WindowSetTitle(w.ptr, ct)
 }
-func (w *Window) SetDefaultSize(wd, ht int)      { C.gtk4WindowSetDefaultSize(w.ptr, C.int(wd), C.int(ht)) }
-func (w *Window) SetChild(child *Widget)         { C.gtk4WindowSetChild(w.ptr, child.ptr) }
-func (w *Window) SetTitlebar(bar *HeaderBar)     { C.gtk4WindowSetTitlebar(w.ptr, bar.ptr) }
-func (w *Window) Present()                       { C.gtk4WindowPresent(w.ptr) }
+func (w *Window) SetDefaultSize(wd, ht int)  { C.gtk4WindowSetDefaultSize(w.ptr, C.int(wd), C.int(ht)) }
+func (w *Window) SetChild(child *Widget)     { C.gtk4WindowSetChild(w.ptr, child.ptr) }
+func (w *Window) SetTitlebar(bar *HeaderBar) { C.gtk4WindowSetTitlebar(w.ptr, bar.ptr) }
+func (w *Window) Present()                   { C.gtk4WindowPresent(w.ptr) }
+func (w *Window) OnLayout(fn func(int, int)) {
+	h := cgo.NewHandle(fn)
+	C.gtk4WindowOnLayout(w.ptr, C.uintptr_t(uintptr(h)))
+}
 func (w *Window) Close()                         { C.gtk4WindowClose(w.ptr) }
 func (w *Window) Destroy()                       { C.gtk4WindowDestroy(w.ptr) }
 func (w *Window) OnCloseRequest(fn func() bool)  { gsigBool(w.ptr, "close-request", fn) }
