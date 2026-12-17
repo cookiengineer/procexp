@@ -92,7 +92,7 @@ void connectGSignal(void *instance, const char *signal, int handlerType, uintptr
 
 void *gtk4Init(void) { gtk_init(); return NULL; }
 
-void *gtk4AppNew(const char *id) { return gtk_application_new(id, G_APPLICATION_DEFAULT_FLAGS); }
+void *gtk4AppNew(const char *id) { return gtk_application_new(id, G_APPLICATION_NON_UNIQUE); }
 int gtk4AppRun(void *app, int argc, char **argv) { return g_application_run(G_APPLICATION(app), argc, argv); }
 void gtk4AppQuit(void *app) { g_application_quit(G_APPLICATION(app)); }
 void gtk4AppAddWindow(void *app, void *win) { gtk_application_add_window((GtkApplication*)app, (GtkWindow*)win); }
